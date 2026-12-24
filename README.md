@@ -54,7 +54,7 @@ Then add it to your MCP client, with full paths (`command -v python3` shows your
 ### The apps of your account
 
 `--server codex_apps` offers the apps that Codex has built in or that you connected to your account, all as
-one server. It needs no `codex mcp add`, only `codex login` with the same `CODEX_HOME`. These are many tools;
+one server. The name is reserved for them. It needs no `codex mcp add`, only `codex login` with the same `CODEX_HOME`. These are many tools;
 some publish, send or delete, and some start work that goes on without you. Turn off what you do not need.
 
 `--codex-home DIR` selects another Codex home. The bridge looks for `codex` in `PATH` and in a few usual
