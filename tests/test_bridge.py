@@ -214,6 +214,23 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(answer["result"]["content"][0]["text"], "Authentication required")
         self.assertIn("codex mcp login example", self.text(answer))
 
+    def test_account_apps_only_when_named(self):
+        self.start(server="codex_apps")
+        self.assertEqual(self.ask("tools/list")["result"], {"tools": fake_data.TOOLS})  # waited for the start
+        self.assertNotIn("isError", self.call("rich")["result"])
+        args = self.logged()[0]["args"]
+        self.assertIn("features.apps=true", args)
+        self.assertIn('"example"={enabled=false}', " ".join(args))
+        self.stop()
+        self.log.unlink()
+        self.start()
+        self.call("rich")
+        self.assertIn("features.apps=false", self.logged()[0]["args"])
+
+    def test_account_apps_signed_out(self):
+        self.start("signed-out", server="codex_apps")
+        self.assertTrue(self.text(self.call("rich")).endswith(f"CODEX_HOME='{self.home}' codex login"))
+
     def test_unknown_server(self):
         self.start(server="missing")
         self.assertIn("Configured: example, other, with.dot", self.ask("tools/list")["error"]["message"])

@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 from concurrent.futures import Future, wait
 from contextlib import suppress
@@ -25,6 +26,7 @@ SETUP_SECONDS = 60
 OUTCOME_UNKNOWN = "The outcome of this call is unknown: do not repeat a change before you check it."
 # JSON-RPC codes for a request that was refused, not carried out: invalid request, method, parameters.
 REJECTED = (-32600, -32601, -32602)
+APPS = "codex_apps"  # built into Codex: the apps of the account, not an entry of the configuration
 INTERNAL_ERROR = -32603  # Codex uses it for its own problems, with details that may hold a secret
 
 
@@ -61,7 +63,7 @@ class AppServer:
         others = ",".join(f"{json.dumps(name, ensure_ascii=False)}={{enabled=false}}"
                           for name in configured_servers(home, server) if name != server)
         # Without a reachable model provider this process cannot use a model at all.
-        overrides = ["features.apps=false", "features.plugins=false", f"mcp_servers={{{others}}}",
+        overrides = [f"features.apps={str(server == APPS).lower()}", "features.plugins=false", f"mcp_servers={{{others}}}",
                      'model_provider="none"',
                      'model_providers.none={name="none",base_url="http://127.0.0.1:9",supports_websockets=false}']
         command = ["codex", "app-server", *(arg for o in overrides for arg in ("-c", o))]
@@ -116,10 +118,17 @@ class AppServer:
 
     def tools(self):
         """Return the server's tools by name, if Codex is connected to it."""
-        found = self.setup("mcpServerStatus/list", {
-            "threadId": self.thread, "serverName": self.server, "detail": "toolsAndAuthOnly"})
-        row = next(row for row in found["data"] if row["name"] == self.server)
-        state = row["runtimeStatus"]
+        end = time.monotonic() + SETUP_SECONDS
+        while True:
+            found = self.setup("mcpServerStatus/list", {
+                "threadId": self.thread, "serverName": self.server, "detail": "toolsAndAuthOnly"})
+            row = next((row for row in found["data"] if row["name"] == self.server), None)
+            if row is None and self.server == APPS:  # Codex offers it only when signed in
+                raise ConnectionProblem(self.login_needed())
+            state = row["runtimeStatus"]
+            if state != "starting" or time.monotonic() > end:
+                break
+            time.sleep(0.2)
         if state == "authenticationRequired":
             raise ConnectionProblem(self.login_needed())
         if state != "connected":
@@ -128,8 +137,8 @@ class AppServer:
         return row["tools"]
 
     def login_needed(self):
-        return (f"Codex is not signed in to MCP server {self.server!r}. "
-                f"Run: {codex_command(self.home, 'mcp', 'login', self.server)}")
+        login = ("login",) if self.server == APPS else ("mcp", "login", self.server)
+        return f"Codex is not signed in to MCP server {self.server!r}. Run: {codex_command(self.home, *login)}"
 
     def read(self):
         try:
@@ -191,7 +200,7 @@ def configured_servers(home, server):
         servers = tomllib.loads(path.read_text(encoding="utf-8")).get("mcp_servers", {}) if path.exists() else {}
     except (OSError, ValueError):
         raise BridgeError(f"{path} cannot be read. To see why, run: {codex_command(home, 'mcp', 'list')}") from None
-    if server not in servers:
+    if server not in servers and server != APPS:
         raise BridgeError(f"MCP server {server!r} is not in {path}. Configured: {', '.join(servers) or 'none'}.")
     return servers
 

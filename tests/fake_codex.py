@@ -22,6 +22,7 @@ BROKEN_LINES = {"not-json": f"oops {SECRET}", "not-object": "[1]", "not-object-e
                  "unknown-id": '{"id": 77, "result": {}}'}
 lock = threading.Lock()
 answered = threading.Event()
+looked = []
 
 
 def note(value):
@@ -61,6 +62,13 @@ def status():
         row |= {"authStatus": "notLoggedIn", "runtimeStatus": "authenticationRequired", "tools": {}}
     if MODE == "failed":
         row |= {"runtimeStatus": "failed", "tools": {}, "toolsError": f"no route, header {SECRET}"}
+    if "features.apps=true" in sys.argv:
+        if MODE == "signed-out":
+            return {"data": []}
+        row |= {"name": "codex_apps"}
+        if not looked:
+            looked.append(1)
+            row |= {"runtimeStatus": "starting", "tools": {}}
     return {"data": [{"name": "other", "tools": {}}, row]}
 
 
